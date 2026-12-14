@@ -4,6 +4,7 @@ Bài 2: Mô phỏng các hệ mật mã thay thế (Substitution Ciphers)
 - Đa bảng chữ cái: Vigenere, Autokey (Z36), Hill (Z26)
 
 Phần "Thư viện toán học" lấy từ Bài 1.
+
 """
 import sys
 
@@ -116,6 +117,15 @@ ALPHA36 = "abcdefghijklmnopqrstuvwxyz0123456789"   # a..z -> 0..25, 0..9 -> 26..
 ALPHA26 = ALPHA36[:26]                             # chỉ chữ cái, dùng cho Hill
 
 
+def alphabet_for(n):
+    """Bảng chữ cái tương ứng với modulo n (n = 26 -> chữ cái, n = 36 -> chữ + số)."""
+    check_int(n)
+    if not 2 <= n <= len(ALPHA36):
+        raise ValueError(f"n phải từ 2 đến {len(ALPHA36)} (bảng ánh xạ chỉ có "
+                         f"{len(ALPHA36)} ký tự)")
+    return ALPHA36[:n]
+
+
 def normalize(text, alphabet):
     """Chuẩn hóa: bỏ khoảng trắng, đưa về chữ thường, báo lỗi nếu có ký tự lạ."""
     if not isinstance(text, str):
@@ -147,41 +157,55 @@ N36 = len(ALPHA36)  # 36
 
 def shift_encrypt(text, k, n=N36):
     """Mật mã cộng: c = (p + k) mod n."""
+    A = alphabet_for(n)
     check_int(k)
-    return to_text([(p + k) % n for p in to_nums(text)])
+    return to_text([(p + k) % n for p in to_nums(text, A)], A)
 
 
 def shift_decrypt(text, k, n=N36):
     """Giải mã cộng: p = (c - k) mod n."""
+    A = alphabet_for(n)
     check_int(k)
-    return to_text([(c - k) % n for c in to_nums(text)])
+    return to_text([(c - k) % n for c in to_nums(text, A)], A)
 
 
 def mult_encrypt(text, k, n=N36):
-    """Mật mã nhân: c = (p * k) mod n. Khóa phải thuộc Zn* (gcd(k, n) = 1)."""
+    """
+    Mật mã nhân: c = (p * k) mod n.
+    Phép mã hóa luôn thực hiện được với mọi k. Nếu gcd(k, n) != 1 thì ánh xạ
+    không đơn ánh (nhiều ký tự rõ cho cùng một ký tự mã) nên không thể giải mã
+    duy nhất; khi đó hàm chỉ in cảnh báo chứ không từ chối.
+    """
+    A = alphabet_for(n)
     check_int(k)
-    return to_text([(p * k) % n for p in to_nums(text)])
+    if gcd(k, n) != 1:
+        print(f"  [CẢNH BÁO] gcd({k}, {n}) = {gcd(k, n)} != 1: "
+              f"khóa không thuộc Z{n}*, bản mã sẽ không giải mã duy nhất")
+    return to_text([(p * k) % n for p in to_nums(text, A)], A)
 
 
 def mult_decrypt(text, k, n=N36):
     """Giải mã nhân: p = (c * k^-1) mod n."""
+    A = alphabet_for(n)
     check_int(k)
     k_inv = mod_inverse(k, n)
-    return to_text([(c * k_inv) % n for c in to_nums(text)])
+    return to_text([(c * k_inv) % n for c in to_nums(text, A)], A)
 
 
 def affine_encrypt(text, k1, k2, n=N36):
     """Mật mã Affine: c = (k1 * p + k2) mod n. k1 phải thuộc Zn*."""
+    A = alphabet_for(n)
     check_int(k1, k2)
     mod_inverse(k1, n)
-    return to_text([(k1 * p + k2) % n for p in to_nums(text)])
+    return to_text([(k1 * p + k2) % n for p in to_nums(text, A)], A)
 
 
 def affine_decrypt(text, k1, k2, n=N36):
     """Giải mã Affine: p = k1^-1 * (c - k2) mod n."""
+    A = alphabet_for(n)
     check_int(k1, k2)
     k1_inv = mod_inverse(k1, n)
-    return to_text([(k1_inv * (c - k2)) % n for c in to_nums(text)])
+    return to_text([(k1_inv * (c - k2)) % n for c in to_nums(text, A)], A)
 
 
 # =====================================================================
@@ -189,47 +213,53 @@ def affine_decrypt(text, k1, k2, n=N36):
 # =====================================================================
 def vigenere_encrypt(text, key, n=N36):
     """Vigenere: dòng khóa là khóa lặp lại; c_i = (p_i + k_(i mod |key|)) mod n."""
-    p, k = to_nums(text), to_nums(key)
-    return to_text([(p[i] + k[i % len(k)]) % n for i in range(len(p))])
+    A = alphabet_for(n)
+    p, k = to_nums(text, A), to_nums(key, A)
+    return to_text([(p[i] + k[i % len(k)]) % n for i in range(len(p))], A)
 
 
 def vigenere_decrypt(text, key, n=N36):
     """Giải mã Vigenere: p_i = (c_i - k_(i mod |key|)) mod n."""
-    c, k = to_nums(text), to_nums(key)
-    return to_text([(c[i] - k[i % len(k)]) % n for i in range(len(c))])
+    A = alphabet_for(n)
+    c, k = to_nums(text, A), to_nums(key, A)
+    return to_text([(c[i] - k[i % len(k)]) % n for i in range(len(c))], A)
 
 
 def autokey_encrypt(text, key, n=N36):
     """
     Autokey: dòng khóa = khóa ban đầu + chính bản rõ (dịch phải).
-    Dòng khóa dài bằng bản rõ và không lặp lại, nên chống được phép
-    phân tích độ dài khóa (Kasiski) tốt hơn Vigenere.
+    Autokey sử dụng bản rõ nối tiếp vào khóa ban đầu, không lặp khóa tuần hoàn 
+    như Vigenere và hạn chế nhược điểm của phép phân tích Kasiski cổ điển.
     """
-    p, k = to_nums(text), to_nums(key)
+    A = alphabet_for(n)
+    p, k = to_nums(text, A), to_nums(key, A)
     stream = (k + p)[:len(p)]
-    return to_text([(p[i] + stream[i]) % n for i in range(len(p))])
+    return to_text([(p[i] + stream[i]) % n for i in range(len(p))], A)
 
 
 def autokey_decrypt(text, key, n=N36):
     """Giải mã Autokey: mỗi ký tự bản rõ vừa tìm được lại trở thành khóa cho ký tự sau."""
-    c, stream = to_nums(text), to_nums(key)
+    A = alphabet_for(n)
+    c, stream = to_nums(text, A), to_nums(key, A)
     p = []
     for i in range(len(c)):
         p.append((c[i] - stream[i]) % n)
         stream.append(p[-1])  # nối bản rõ vừa giải mã vào dòng khóa
-    return to_text(p)
+    return to_text(p, A)
 
 
-def keystream_autokey(text, key):
+def keystream_autokey(text, key, n=N36):
     """Trả về dòng khóa Autokey dạng chuỗi (để quan sát/so sánh với Vigenere)."""
-    p, k = to_nums(text), to_nums(key)
-    return to_text((k + p)[:len(p)])
+    A = alphabet_for(n)
+    p, k = to_nums(text, A), to_nums(key, A)
+    return to_text((k + p)[:len(p)], A)
 
 
-def keystream_vigenere(text, key):
+def keystream_vigenere(text, key, n=N36):
     """Trả về dòng khóa Vigenere dạng chuỗi."""
-    length, k = len(normalize(text, ALPHA36)), to_nums(key)
-    return to_text([k[i % len(k)] for i in range(length)])
+    A = alphabet_for(n)
+    length, k = len(normalize(text, A)), to_nums(key, A)
+    return to_text([k[i % len(k)] for i in range(length)], A)
 
 
 # ---------------------------- Hill (Z26) ----------------------------
@@ -251,12 +281,19 @@ def check_hill_key(K, n=26):
                          f"(ma trận không có nghịch đảo trong Z{n})")
 
 
-def hill_process(text, K, n=26, pad="x"):
-    """Nhân từng khối (cột) m ký tự với ma trận K: C = K * P (mod n)."""
+def hill_process(text, K, n=26, pad=None):
+    """
+    Nhân từng khối (cột) m ký tự với ma trận K: C = K * P (mod n).
+    pad: ký tự đệm khi thiếu khối (dùng khi mã hóa). pad=None -> không đệm,
+    độ dài văn bản bắt buộc chia hết cho m (dùng khi giải mã).
+    """
     m = len(K)
     nums = to_nums(text, ALPHA26)
-    while len(nums) % m:                       # đệm cho đủ khối
-        nums.append(ALPHA26.index(pad))
+    if len(nums) % m:
+        if pad is None:
+            raise ValueError(f"Độ dài văn bản ({len(nums)}) phải chia hết cho "
+                             f"kích thước khối m = {m}")
+        nums += [ALPHA26.index(pad)] * (-len(nums) % m)   # đệm cho đủ khối
     out = []
     for i in range(0, len(nums), m):
         block = [[x] for x in nums[i:i + m]]   # vector cột
@@ -264,24 +301,22 @@ def hill_process(text, K, n=26, pad="x"):
     return to_text(out, ALPHA26)
 
 
-def hill_encrypt(text, K):
-    """Mã hóa Hill khối m (bản rõ được đệm 'x' nếu thiếu)."""
+def hill_encrypt(text, K, pad="x"):
+    """Mã hóa Hill khối m (bản rõ được đệm bằng 'pad' nếu thiếu khối)."""
     check_hill_key(K)
-    return hill_process(text, K)
+    pad = normalize(pad, ALPHA26)
+
+    if len(pad) != 1:
+        raise ValueError("Ký tự đệm phải có đúng 1 chữ cái.")
+    return hill_process(text, K, pad=pad)
 
 
 def hill_decrypt(text, K):
-    """Giải mã Hill bằng ma trận nghịch đảo K^-1 mod 26 (kết quả có thể còn ký tự đệm)."""
+    """Giải mã Hill bằng K^-1 mod 26. Không đệm: bản mã phải đủ khối
+    (kết quả có thể còn ký tự đệm của lúc mã hóa)."""
     check_hill_key(K)
-    m = len(K)
-    nums = to_nums(text, ALPHA26)
+    return hill_process(text, matrix_inverse(K, 26))
 
-    if len(nums) % m != 0:
-        raise ValueError(
-            "Do dai ban ma phai chia het cho kich thuoc khoi."
-        )
-    K_inv = matrix_inverse(K, 26)
-    return hill_process(text, K_inv)
 
 # =====================================================================
 # PHẦN E: KIỂM THỬ & GIAO DIỆN
@@ -304,13 +339,28 @@ def demo():
     run("Giải mã", shift_decrypt, c, 3)
 
     print("\n=== 2. Multiplicative (Z36), K = 9 ===")
-    run("Mã hóa với K=9", mult_encrypt, msg, 9)
-    print(f"  (gcd(9, 36) = {gcd(9, 36)} != 1: K=9 không thuộc Z36*, hàm không đơn ánh,\n"
-          f"   vd 'a'(0) và 'e'(4) đều ra 'a' vì 9*4 = 36 = 0 mod 36 -> không giải mã duy nhất)")
+    c9 = mult_encrypt(msg, 9)
+    print(f"{'Mã hóa với K=9':<34} -> {c9}")
+    print(f"  gcd(9, 36) = {gcd(9, 36)} != 1: K=9 không thuộc Z36*, hàm không đơn ánh,\n"
+          f"  vd 'a'(0) và 'e'(4) đều ra 'a' vì 9*4 = 36 = 0 mod 36")
+    run("Mã hóa 'a' và 'e' với K=9", lambda: (mult_encrypt("a", 9), mult_encrypt("e", 9)))
+    run("Giải mã với K=9", mult_decrypt, c9, 9)
     print(f"  Z36* = {[x for x in range(36) if gcd(x, 36) == 1]}")
     run("Mã hóa với K=5 (hợp lệ)", mult_encrypt, msg, 5)
     run("Giải mã với K=5", mult_decrypt, mult_encrypt(msg, 5), 5)
     run("K=9 trên Z26 (hợp lệ)", mult_encrypt, "hello", 9, 26)
+
+    print("\n--- Kiểm tra đồng bộ modulo n và bảng chữ cái ---")
+    run("Shift n=26, văn bản có số", shift_encrypt, "abc9", 3, 26)
+    run("Shift n=26, chữ cái", shift_encrypt, "xyz", 3, 26)
+    run("Vigenere n=26, khóa có số", vigenere_encrypt, "hello", "k3y", 26)
+    run("n=40 (ngoài bảng)", shift_encrypt, "abc", 3, 40)
+    for n in (26, 36):
+        t = "attackatdawn" if n == 26 else "attack2024dawn"
+        ok = (autokey_decrypt(autokey_encrypt(t, "key", n), "key", n) == t
+              and vigenere_decrypt(vigenere_encrypt(t, "key", n), "key", n) == t
+              and affine_decrypt(affine_encrypt(t, 7, 8, n), 7, 8, n) == t)
+        print(f"{'Khứ hồi n=' + str(n):<34} -> {'OK' if ok else 'SAI'}")
 
     print("\n=== 3. Affine (Z36), (K1, K2) = (7, 8) ===")
     c = affine_encrypt(msg, 7, 8)
@@ -338,6 +388,7 @@ def demo():
         except ValueError as e:
             print("  LỖI:", e)
     run("Khóa dạng chuỗi 'ddcf' (m=2)", lambda: hill_key_from_string("ddcf", 2))
+    run("Giải mã bản mã lẻ khối", hill_decrypt, "hia", [[3, 3], [2, 5]])
     run("Ký tự số trong Hill", hill_encrypt, "abc1", [[3, 3], [2, 5]])
 
 
@@ -351,7 +402,7 @@ def interactive():
             ch = input("Chọn: ").strip()
             if ch == "0":
                 break
-            if ch not in "123456" or not ch:
+            if ch not in ("1", "2", "3", "4", "5", "6") or not ch:
                 print("Lựa chọn không hợp lệ")
                 continue
             mode = input("Mã hóa (e) hay giải mã (d)? ").strip().lower()
