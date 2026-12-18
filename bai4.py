@@ -33,7 +33,7 @@ ENGLISH_FREQ = {
 }
 
 
-# Hàm toán học nền tảng (tự cài đặt không dùng thư viện ngoài)
+# Hàm toán học nền tảng
 def extended_gcd(a: int, b: int):
   if a == 0:
     return b, 0, 1
@@ -51,22 +51,27 @@ def mod_inverse(a: int, m: int):
 
 
 def chi_squared_score(text: str) -> float:
-  """Tính điểm Chi-squared: điểm càng thấp, văn bản càng giống tiếng Anh."""
   n = len(text)
   if n == 0:
     return float('inf')
   counts = Counter(text)
-  score = 0.0
-  for char, freq in ENGLISH_FREQ.items():
-    observed = counts.get(char, 0)
-    expected = n * (freq / 100.0)
-    score += ((observed - expected) ** 2) / expected
-  return score
+  return sum(
+      ((counts.get(char, 0) - n * (freq / 100.0)) ** 2) / (n * (freq / 100.0))
+      for char, freq in ENGLISH_FREQ.items()
+  )
 
 
 # ==========================================
 # 1. TẤN CÔNG MẬT MÃ CỘNG (SHIFT CIPHER)
 # ==========================================
+def encrypt_shift(plaintext: str, key: int) -> str:
+  return ''.join(
+      chr(((ord(c) - 65 + key) % 26) + 65)
+      for c in plaintext.upper()
+      if c.isalpha()
+  )
+
+
 def decrypt_shift(ciphertext: str, key: int) -> str:
   return ''.join(
       chr(((ord(c) - 65 - key) % 26) + 65) for c in ciphertext if c.isalpha()
@@ -74,29 +79,14 @@ def decrypt_shift(ciphertext: str, key: int) -> str:
 
 
 def attack_shift_frequency(ciphertext: str):
-  """Giải mã tự động mật mã Cộng bằng tối ưu hóa Chi-squared."""
   clean_c = re.sub(r'[^A-Z]', '', ciphertext.upper())
-  best_key = 0
-  best_score = float('inf')
-  best_plain = ''
-
+  best_key, best_score, best_plain = 0, float('inf'), ''
   for k in range(26):
     candidate = decrypt_shift(clean_c, k)
     score = chi_squared_score(candidate)
     if score < best_score:
-      best_score = score
-      best_key = k
-      best_plain = candidate
+      best_score, best_key, best_plain = score, k, candidate
   return best_key, best_plain, best_score
-
-
-def brute_force_shift(ciphertext: str):
-  """Vét cạn toàn bộ 25 khóa dịch chuyển (k = 1..25)."""
-  clean_c = re.sub(r'[^A-Z]', '', ciphertext.upper())
-  results = []
-  for k in range(1, 26):
-    results.append((k, decrypt_shift(clean_c, k)))
-  return results
 
 
 # ==========================================
@@ -114,79 +104,61 @@ def decrypt_affine(ciphertext: str, k1: int, k2: int):
 
 
 def attack_affine_frequency(ciphertext: str):
-  """Giải hệ phương trình đồng dư từ 2 chữ cái tần suất cao nhất."""
   clean_c = re.sub(r'[^A-Z]', '', ciphertext.upper())
   top_cipher = [item[0] for item in Counter(clean_c).most_common(4)]
-  top_english = ['E', 'T', 'A', 'O']  # E=4, T=19, A=0, O=14
+  best_pair, best_plain, best_score = None, '', float('inf')
 
-  best_pair = None
-  best_plain = ''
-  best_score = float('inf')
-
-  # Thử ghép cặp 2 chữ cái phổ biến nhất bản mã với các cặp chữ cái tiếng Anh
   for i in range(len(top_cipher)):
     for j in range(len(top_cipher)):
       if i == j:
         continue
-      c1 = ord(top_cipher[i]) - 65
-      c2 = ord(top_cipher[j]) - 65
+      c1, c2 = ord(top_cipher[i]) - 65, ord(top_cipher[j]) - 65
       for p1_char, p2_char in [('E', 'T'), ('E', 'A'), ('T', 'A')]:
         p1, p2 = ord(p1_char) - 65, ord(p2_char) - 65
         diff_p_inv = mod_inverse((p2 - p1) % 26, 26)
         if diff_p_inv is None:
           continue
-
         k1 = ((c2 - c1) * diff_p_inv) % 26
         k2 = (c1 - k1 * p1) % 26
-
         if math.gcd(k1, 26) == 1:
           plain = decrypt_affine(clean_c, k1, k2)
           score = chi_squared_score(plain)
           if score < best_score:
-            best_score = score
-            best_pair = (k1, k2)
-            best_plain = plain
-
+            best_score, best_pair, best_plain = score, (k1, k2), plain
   return best_pair, best_plain, best_score
-
-
-def brute_force_affine(ciphertext: str):
-  """Vét cạn toàn bộ 312 khóa Affine (12 giá trị k1 khả nghịch * 26 giá trị k2)."""
-  clean_c = re.sub(r'[^A-Z]', '', ciphertext.upper())
-  valid_k1 = [k for k in range(1, 26) if math.gcd(k, 26) == 1]  # 12 giá trị
-  candidates = []
-  for k1 in valid_k1:
-    for k2 in range(26):
-      plain = decrypt_affine(clean_c, k1, k2)
-      score = chi_squared_score(plain)
-      candidates.append((score, k1, k2, plain))
-
-  candidates.sort(key=lambda x: x[0])
-  return candidates  # Trả về danh sách đã xếp hạng theo độ giống tiếng Anh
 
 
 # ==========================================
 # 3. KIỂM ĐỊNH KASISKI CHO MẬT MÃ VIGENÈRE
 # ==========================================
+def encrypt_vigenere(plaintext: str, key: str) -> str:
+  clean_p = re.sub(r'[^A-Z]', '', plaintext.upper())
+  clean_k = re.sub(r'[^A-Z]', '', key.upper())
+  return ''.join(
+      chr(
+          ((ord(clean_p[i]) - 65 + ord(clean_k[i % len(clean_k)]) - 65) % 26)
+          + 65
+      )
+      for i in range(len(clean_p))
+  )
+
+
 def kasiski_examination(
     ciphertext: str, seq_len: int = 3, max_key_len: int = 15
 ):
-  """Tìm các chuỗi lặp lại để ước lượng độ dài khóa Vigenere."""
   clean_c = re.sub(r'[^A-Z]', '', ciphertext.upper())
   positions = defaultdict(list)
 
-  # Tìm vị trí xuất hiện của mọi chuỗi con độ dài seq_len
   for i in range(len(clean_c) - seq_len + 1):
     sub = clean_c[i : i + seq_len]
     positions[sub].append(i)
 
   repeated_seqs = {k: v for k, v in positions.items() if len(v) > 1}
   distances = []
-  for seq, pos_list in repeated_seqs.items():
+  for pos_list in repeated_seqs.values():
     for i in range(len(pos_list) - 1):
       distances.append(pos_list[i + 1] - pos_list[i])
 
-  # Đếm tần suất các ước số của khoảng cách
   factor_counts = Counter()
   for dist in distances:
     for factor in range(2, min(dist + 1, max_key_len + 1)):
@@ -196,19 +168,19 @@ def kasiski_examination(
   return repeated_seqs, distances, factor_counts.most_common(5)
 
 
-# --- KIỂM THỬ BÀI 4 ---
+# --- KIỂM THỬ ĐẦY ĐỦ BÀI 4 ---
 if __name__ == '__main__':
-  # 1. Test tấn công mật mã Cộng (Bản rõ mã hóa với K = 15)
-  cipher_shift = (
-      'XCUDBBPIDXDCITRJCXINPCSRGNEIDVGPEWNXHPXVGTPIUXTASI'
-      'DHIJSDXCUDBBPIDXDCITRJCXIN'
+  # 1. Phá mã Cộng (K = 15)
+  shift_plain = (
+      'INFORMATIONSECURITYANDCRYPTOGRAPHYISAGREATFIELDTOSTUDYINFORMATIONSECURITY'
   )
+  cipher_shift = encrypt_shift(shift_plain, 15)
   k_found, p_found, score = attack_shift_frequency(cipher_shift)
-  print(f'=== 1. PHÁ MÃ CỘNG (THỐNG KÊ TẦN SUẤT) ===')
+  print('=== 1. PHÁ MÃ CỘNG (THỐNG KÊ TẦN SUẤT) ===')
   print(f'Khóa tìm được: K = {k_found} (Chi-squared = {score:.2f})')
   print(f'Bản rõ       : {p_found[:60]}...\n')
 
-  # 2. Test tấn công mật mã Affine (Bản rõ mã hóa với K1 = 7, K2 = 8)
+  # 2. Phá mã Affine (K1 = 7, K2 = 8)
   sample_plain = (
       'THEQUICKBROWNFOXJUMPSOVERTHELAZYDOGINFORMATIONSECURITYISESSENTIAL'
   )
@@ -216,25 +188,30 @@ if __name__ == '__main__':
       chr(((7 * (ord(c) - 65) + 8) % 26) + 65) for c in sample_plain
   )
   pair, p_aff, score_aff = attack_affine_frequency(cipher_affine)
-  print(f'=== 2. PHÁ MÃ AFFINE (GIẢI HỆ ĐỒNG DƯ) ===')
+  print('=== 2. PHÁ MÃ AFFINE (GIẢI HỆ ĐỒNG DƯ) ===')
   print(f'Khóa tìm được: (k1, k2) = {pair} (Chi-squared = {score_aff:.2f})')
   print(f'Bản rõ       : {p_aff}\n')
 
-  # 3. Test Kasiski cho Vigenere (Mã hóa với khóa độ dài 5: "CRYPT")
-  vig_plain = (
-      'CRYPTOGRAPHYISTHEPRACTICEANDSTUDYOFTECHNIQUESFORSECURECOMMUNICATION'
-      'CRYPTOGRAPHYISTHEPRACTICE'
-  )
+  # 3. Kiểm định Kasiski (Vigenère, khóa độ dài 5: "CRYPT")
   vig_key = 'CRYPT'
-  vig_cipher = ''.join(
-      chr(
-          ((ord(vig_plain[i]) - 65 + ord(vig_key[i % len(vig_key)]) - 65) % 26)
-          + 65
-      )
-      for i in range(len(vig_plain))
-  )
-  seqs, dists, top_lengths = kasiski_examination(vig_cipher, seq_len=4)
-  print(f'=== 3. KIỂM ĐỊNH KASISKI (VIGENÈRE) ===')
-  print(f'Các chuỗi lặp lại : {dict(list(seqs.items())[:3])}')
-  print(f'Khoảng cách       : {dists[:6]}')
-  print(f'Độ dài khóa dự đoán (Ước số phổ biến nhất): {top_lengths}')
+
+  print('=== 3.1. KIỂM ĐỊNH KASISKI - TH1: BẢN MÃ ĐỦ DÀI (THÀNH CÔNG) ===')
+  vig_plain_1 = 'CRYPTOGRAPHYISTHEPRACTICEANDSTUDYOFSECUREMESSAGESA' * 2
+  vig_cipher_1 = encrypt_vigenere(vig_plain_1, vig_key)
+  seqs_1, dists_1, top_1 = kasiski_examination(vig_cipher_1, seq_len=3)
+  print(f'Các chuỗi lặp lại : {dict(list(seqs_1.items())[:3])}')
+  print(f'Khoảng cách       : {dists_1[:6]}')
+  print(f'Độ dài khóa dự đoán (Ước số phổ biến nhất): {top_1}\n')
+
+  print('=== 3.2. KIỂM ĐỊNH KASISKI - TH2: BẢN MÃ QUÁ NGẮN (GIỚI HẠN) ===')
+  vig_plain_2 = 'HELLOFRIEND'
+  vig_cipher_2 = encrypt_vigenere(vig_plain_2, vig_key)
+  seqs_2, dists_2, top_2 = kasiski_examination(vig_cipher_2, seq_len=3)
+  print(f'Các chuỗi lặp lại : {seqs_2}')
+  print(f'Khoảng cách       : {dists_2}')
+  print(f'Độ dài khóa dự đoán (Ước số phổ biến nhất): {top_2}')
+  if not seqs_2:
+    print(
+        '-> Thông báo: Không tìm thấy chuỗi lặp, không thể xác định độ dài'
+        ' khóa!'
+    )
