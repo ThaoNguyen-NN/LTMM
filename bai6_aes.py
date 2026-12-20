@@ -1,7 +1,5 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
-Bài 6: Mô phỏng AES (Advanced Encryption Standard)
+Bài 6: Mô phỏng AES (Advanced Encryption Standard) 
 
 Không dùng bất kỳ thư viện mật mã nào. Chỉ dùng thư viện chuẩn của Python
 (sys, argparse) cho phần giao diện dòng lệnh.
@@ -250,37 +248,102 @@ def _check_round_keys(round_keys):
             raise ValueError(f"Khóa vòng K{i} chứa giá trị ngoài [0, 255]")
 
 
-def encrypt_block(block: bytes, round_keys) -> bytes:
-    """Pre-round (K0) -> Nr-1 vòng đầy đủ -> vòng cuối (không MixColumns)."""
+def _log(verbose: bool, label: str, data):
+    """In một dòng trạng thái (hex) khi bật chế độ verbose."""
+    if verbose:
+        print(f"  {label:<14}{bytes(data).hex()}")
+
+
+def encrypt_block(block: bytes, round_keys, verbose: bool = False) -> bytes:
+    """
+    Pre-round (K0) -> Nr-1 vòng đầy đủ -> vòng cuối (không MixColumns).
+    verbose=True: in state sau từng phép biến đổi của từng vòng
+    (cùng định dạng với Appendix B/C của FIPS-197).
+    """
     _check_block(block)
     _check_round_keys(round_keys)
     nr = len(round_keys) - 1
+    if verbose:
+        print(f"Plaintext: {bytes(block).hex()}   (Nr = {nr})")
+        print("Round 0 (pre-round):")
+        _log(True, "input", block)
+        _log(True, "round key K0", round_keys[0])
     state = add_round_key(list(block), round_keys[0])      # pre-round
+    _log(verbose, "AddRoundKey", state)
+
     for r in range(1, nr):
+        if verbose:
+            print(f"Round {r}:")
+            _log(True, "start", state)
         state = sub_bytes(state)
+        _log(verbose, "SubBytes", state)
         state = shift_rows(state)
+        _log(verbose, "ShiftRows", state)
         state = mix_columns(state)
+        _log(verbose, "MixColumns", state)
+        _log(verbose, f"round key K{r}", round_keys[r])
         state = add_round_key(state, round_keys[r])
+        _log(verbose, "AddRoundKey", state)
+
+    if verbose:
+        print(f"Round {nr} (vòng cuối, không có MixColumns):")
+        _log(True, "start", state)
     state = sub_bytes(state)                               # vòng cuối
+    _log(verbose, "SubBytes", state)
     state = shift_rows(state)
+    _log(verbose, "ShiftRows", state)
+    _log(verbose, f"round key K{nr}", round_keys[nr])
     state = add_round_key(state, round_keys[nr])
+    _log(verbose, "AddRoundKey", state)
+    if verbose:
+        print(f"Ciphertext: {bytes(state).hex()}")
     return bytes(state)
 
 
-def decrypt_block(block: bytes, round_keys) -> bytes:
-    """Giải mã: đảo ngược thứ tự các phép biến đổi."""
+def decrypt_block(block: bytes, round_keys, verbose: bool = False) -> bytes:
+    """
+    Giải mã: đảo ngược từng vòng của mã hóa, từ Round Nr xuống Round 1,
+    rồi đảo Pre-round (K0). Vòng được đánh số theo khóa vòng, giống sơ đồ
+    AES (Figure 7.1): "Round r" ở đây là phép ĐẢO của "Round r" khi mã hóa.
+
+      Mã hóa Round r (r < Nr): SubBytes, ShiftRows, MixColumns, AddRoundKey(Kr)
+      Giải mã Round r        : AddRoundKey(Kr), InvMixColumns, InvShiftRows, InvSubBytes
+      Round Nr (vòng cuối)   : không có MixColumns / InvMixColumns
+
+    Nhờ vậy, state sau khi đảo Round r chính là state đầu vào (start) của
+    Round r khi mã hóa, dễ đối chiếu từng bước với chế độ verbose của mã hóa.
+    """
     _check_block(block)
     _check_round_keys(round_keys)
     nr = len(round_keys) - 1
-    state = add_round_key(list(block), round_keys[nr])
-    for r in range(nr - 1, 0, -1):
-        state = inv_shift_rows(state)
-        state = inv_sub_bytes(state)
+    state = list(block)
+    if verbose:
+        print(f"Ciphertext: {bytes(block).hex()}   (Nr = {nr})")
+
+    for r in range(nr, 0, -1):
+        if verbose:
+            note = ", vòng cuối, không có InvMixColumns" if r == nr else ""
+            print(f"Round {r} (đảo ngược Round {r} khi mã hóa{note}):")
+            _log(True, "start", state)
+            _log(True, f"round key K{r}", round_keys[r])
         state = add_round_key(state, round_keys[r])
-        state = inv_mix_columns(state)
-    state = inv_shift_rows(state)
-    state = inv_sub_bytes(state)
+        _log(verbose, "AddRoundKey", state)
+        if r != nr:
+            state = inv_mix_columns(state)
+            _log(verbose, "InvMixColumns", state)
+        state = inv_shift_rows(state)
+        _log(verbose, "InvShiftRows", state)
+        state = inv_sub_bytes(state)
+        _log(verbose, "InvSubBytes", state)
+
+    if verbose:
+        print("Round 0 (đảo ngược Pre-round khi mã hóa):")
+        _log(True, "start", state)
+        _log(True, "round key K0", round_keys[0])
     state = add_round_key(state, round_keys[0])
+    _log(verbose, "AddRoundKey", state)
+    if verbose:
+        print(f"Plaintext: {bytes(state).hex()}")
     return bytes(state)
 
 
@@ -383,8 +446,10 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="AES tự cài đặt (128/192/256 bit)")
     sub = p.add_subparsers(dest="cmd")
     sub.add_parser("test", help="chạy kiểm thử với vector FIPS-197")
-    for name in ("enc", "dec"):
-        s = sub.add_parser(name, help="mã hóa/giải mã MỘT khối 16 byte (hex)")
+    for name in ("enc", "dec", "trace", "dtrace"):
+        s = sub.add_parser(
+            name, help="enc/dec: mã hóa/giải mã MỘT khối 16 byte (hex); "
+                       "trace/dtrace: mã hóa/giải mã và in chi tiết từng vòng")
         s.add_argument("key", help="khóa hex (32/48/64 ký tự)")
         s.add_argument("block", help="khối dữ liệu hex (32 ký tự)")
     args = p.parse_args(argv)
@@ -395,8 +460,13 @@ def main(argv=None) -> int:
         key = _parse_hex("Khóa", args.key)
         block = _parse_hex("Khối dữ liệu", args.block)
         rks = key_expansion(key)
-        fn = encrypt_block if args.cmd == "enc" else decrypt_block
-        print(fn(block, rks).hex())
+        if args.cmd == "trace":
+            encrypt_block(block, rks, verbose=True)
+        elif args.cmd == "dtrace":
+            decrypt_block(block, rks, verbose=True)
+        else:
+            fn = encrypt_block if args.cmd == "enc" else decrypt_block
+            print(fn(block, rks).hex())
         return 0
     except (ValueError, TypeError) as exc:
         print(f"Lỗi: {exc}", file=sys.stderr)
