@@ -1,21 +1,3 @@
-"""
-Bài 6: Mô phỏng AES (Advanced Encryption Standard) 
-
-Không dùng bất kỳ thư viện mật mã nào. Chỉ dùng thư viện chuẩn của Python
-(sys, argparse) cho phần giao diện dòng lệnh.
-
-Thành phần:
-  - Số học trường GF(2^8) với đa thức tối giản x^8 + x^4 + x^3 + x + 1 (0x11B)
-  - Nghịch đảo trong GF(2^8) bằng thuật toán Euclid mở rộng trên đa thức
-  - S-box / Inverse S-box sinh từ nghịch đảo + biến đổi affine
-  - SubBytes, ShiftRows, MixColumns, AddRoundKey (và các phép nghịch đảo)
-  - Key Expansion cho khóa 128 / 192 / 256 bit (Nr = 10 / 12 / 14)
-  - Mã hóa / giải mã một khối 16 byte, và chế độ ECB với đệm PKCS#7
-
-Quy ước state: mảng 16 byte theo thứ tự cột (column-major),
-phần tử hàng r, cột c nằm ở chỉ số  r + 4*c  (đúng theo FIPS-197).
-"""
-
 import argparse
 import sys
 
