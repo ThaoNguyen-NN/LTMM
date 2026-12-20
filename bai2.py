@@ -1,11 +1,3 @@
-"""
-Bài 2: Mô phỏng các hệ mật mã thay thế (Substitution Ciphers)
-- Đơn bảng chữ cái trên Z36: Shift, Multiplicative (K=9), Affine (7, 8)
-- Đa bảng chữ cái: Vigenere, Autokey (Z36), Hill (Z26)
-
-Phần "Thư viện toán học" lấy từ Bài 1.
-
-"""
 import sys
 
 # =====================================================================
